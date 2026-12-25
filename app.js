@@ -311,7 +311,7 @@ function qRole(r, known) {
 }
 function qMatch(items) {
   const f = items[0].g === 'kana' || items[0].g === 'num' ? 'pron' : 'ko';
-  return { t: 'match', label: '짝을 맞추세요', pairs: shuffle(items).slice(0, 5).map(it => ({ id: it.id, l: it.jp, r: it[f], say: it.say })) };
+  return { t: 'match', label: f === 'pron' ? '글자와 발음을 짝지으세요' : '단어와 뜻을 짝지으세요', pairs: shuffle(items).slice(0, 5).map(it => ({ id: it.id, l: it.jp, r: it[f], say: it.say })) };
 }
 function qPrice(range, listen) {
   const gen = () => range === 'sen'
@@ -520,6 +520,7 @@ function feedback(ok, step) {
 
 function renderStep() {
   const step = sess.steps[sess.i];
+  stopSound();
   if (step.t === 'title') return renderTitle(step);
   if (step.t === 'intro') return renderIntro(step);
   if (step.t === 'choice') return renderChoice(step);
@@ -631,6 +632,7 @@ function renderMatch(step) {
   const rights = shuffle(step.pairs);
   const body = `
     <p class="qlabel">${step.label}</p>
+    <p class="qhint">맞히면 소리가 나요</p>
     <div class="match">
       <div class="col">${step.pairs.map(p => `<button class="mt jp ${p.l.length > 3 ? 'long' : ''}" data-side="l" data-id="${p.id}">${p.l}</button>`).join('')}</div>
       <div class="col">${rights.map(p => `<button class="mt" data-side="r" data-id="${p.id}">${p.r}</button>`).join('')}</div>
@@ -639,10 +641,6 @@ function renderMatch(step) {
   let cur = null, left = step.pairs.length;
   app.querySelectorAll('.mt').forEach(b => b.onclick = () => {
     if (b.classList.contains('gone')) return;
-    if (b.dataset.side === 'l') {
-      const p = step.pairs.find(x => x.id === b.dataset.id);
-      speak(p.say);
-    }
     if (!cur || cur.dataset.side === b.dataset.side) {
       if (cur) cur.classList.remove('sel');
       cur = b; b.classList.add('sel');
@@ -651,8 +649,9 @@ function renderMatch(step) {
     const a = cur; cur = null;
     a.classList.remove('sel');
     if (a.dataset.id === b.dataset.id) {
-      a.classList.add('gone'); b.classList.add('gone');
-      sfx('ok');
+      // 소리는 맞힌 뒤에만 들려준다. 누를 때 들려주면 발음이 곧 답이라 문제가 되지 않는다
+      [a, b].forEach(x => { x.classList.add('hit', 'gone'); setTimeout(() => x.classList.remove('hit'), 600); });
+      speak(step.pairs.find(x => x.id === a.dataset.id).say);
       if (--left === 0) document.getElementById('go').disabled = false;
     } else {
       sfx('no');
@@ -682,7 +681,7 @@ function finishLesson() {
   sfx('win');
   app.innerHTML = `
     <div class="finish">
-      <div class="burst">${ICON.check}</div>
+      <div class="cheer">${chibi(PHARMACIST)}</div>
       <h1>${L.doneTitle || '레슨 완료!'}</h1>
       <div class="stats">
         <div><b>+${gain}</b><span>경험치</span></div>
@@ -729,10 +728,10 @@ function renderHome() {
 
 function viewLearn(el) {
   const plan = todayPlan(), streak = curStreak(), done = doneToday();
-  let title, sub, foot;
+  let title, sub = '', foot;
   if (plan.kind === 'daily') {
-    title = `<h2 class="jp">${plan.L.sub}</h2>`;
-    sub = `+ 약국에서 쓰는 말 <b class="jp">${plan.D.words.map(id => ITEMS[id].jp).join(' · ')}</b>`;
+    title = `<div class="kanarow">${plan.L.items.map(id => `<span>${ITEMS[id].jp}</span>`).join('')}</div>`;
+    sub = `약국에서 쓰는 말<span class="wordrow jp">${plan.D.words.map(id => `<b>${ITEMS[id].jp}</b>`).join('')}</span>`;
     foot = `약 6분 · 글자 ${plan.L.items.length}개 + 약국 말 ${plan.D.words.length + 1}개`;
   } else if (plan.kind === 'lesson') {
     title = `<h2>${plan.L.title}</h2>`;
@@ -744,16 +743,19 @@ function viewLearn(el) {
     foot = '약 5분';
   }
   const goal = [3, 7, 14, 30, 50, 100, 200, 365].find(m => m > streak);
-  const line = done ? `오늘 학습 완료 · 연속 ${streak}일째`
-    : streak ? `연속 ${streak}일 · 오늘 하면 ${streak + 1}일째` : '오늘 시작하면 연속 학습 1일째';
+  const line = done ? `오늘 학습 완료! 연속 ${streak}일째예요`
+    : streak ? `오늘 하면 연속 ${streak + 1}일째예요!` : '오늘부터 같이 시작해요!';
   el.innerHTML = `
     <section class="today">
+      <div class="coach ${done ? 'happy' : ''}">
+        <div class="coachchr">${chibi(PHARMACIST)}</div>
+        <div class="coachsay">${line}${goal ? `<small>${goal}일 연속까지 ${goal - streak}일 남았어요</small>` : ''}</div>
+      </div>
       ${weekStrip()}
-      <p class="streakline ${done ? 'ok' : ''}">${line}${goal ? `<small>${goal}일 연속까지 ${goal - streak}일 남았어요</small>` : ''}</p>
       <div class="todaybox">
-        <p class="eyebrow">${plan.day ? `DAY ${plan.day}` : '오늘의 학습'}</p>
+        <p class="eyebrow">${plan.day ? `${plan.day}일차` : '오늘의 학습'}</p>
         ${title}
-        <p class="herosub">${sub}</p>
+        <div class="herosub">${sub}</div>
       </div>
       <button class="btn primary" id="go">${done ? '하나 더 학습하기' : '오늘의 학습 시작!'}</button>
       <p class="note">${foot}</p>
@@ -797,11 +799,11 @@ function viewReview(el) {
       <span class="st"><b>약국 영업</b><small>손님이 말을 걸어요. 일본어로 응대해 보세요</small></span>
       <span class="sgo">${ICON.chev}</span>
     </button>
-    ${card('01', '오늘의 연습', '배운 것 전체에서 매일 다른 문제. 덜 익은 것이 더 자주 나와요.',
+    ${card('1', '오늘의 연습', '배운 것 전체에서 매일 다른 문제. 덜 익은 것이 더 자주 나와요.',
     canPractice() ? `<button class="btn" data-mode="practice">시작<small>약 10문제</small></button>` : `<p class="note">레슨을 하나 마치면 열려요.</p>`)}
-    ${card('02', '상황극 연습', '이럴 때 뭐라고 할까요? 손님 상황만 모았어요.',
+    ${card('2', '상황극 연습', '이럴 때 뭐라고 할까요? 손님 상황만 모았어요.',
     roles >= 3 ? `<button class="btn" data-mode="roles">시작<small>${Math.min(roles, 8)}문제</small></button>` : `<p class="note">약국 회화 레슨을 2개쯤 마치면 열려요.</p>`)}
-    ${card('03', '간격 복습', due ? `오늘 다시 볼 것이 <b>${due}개</b> 있어요.` : '틀린 것은 내일, 맞힌 것은 며칠 뒤에 다시 나와요.',
+    ${card('3', '간격 복습', due ? `오늘 다시 볼 것이 <b>${due}개</b> 있어요.` : '틀린 것은 내일, 맞힌 것은 며칠 뒤에 다시 나와요.',
     due ? `<button class="btn" data-mode="review">시작<small>${Math.min(due, 12)}문제</small></button>` : `<p class="note">오늘 복습할 것은 없어요.</p>`)}`;
   document.getElementById('shopgo').onclick = () => startShop();
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => startLesson(MODES[b.dataset.mode]));
