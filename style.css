@@ -443,3 +443,15 @@ h1, h2, h3, p { margin: 0; }
 }
 [data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 [data-motion="off"] .emote.on { transform: translateX(-50%) scale(1); }
+
+/* 매일 미션 알림 */
+.remind { text-align: left; }
+.remind b { font-size: 19px; font-weight: 800; }
+.remind small { font-size: 15px; }
+.times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 12px; }
+.times button { min-height: 46px; padding: 6px 2px; border-radius: 13px; font-size: 15px; font-weight: 800; color: var(--sub); background: #fff; box-shadow: var(--edge-flat); }
+.times button.on { color: var(--accent-d); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent) inset; }
+a.btn { text-decoration: none; font-size: 17px; }
+.callink { display: block; margin-top: 14px; text-align: center; font-size: 15px; font-weight: 800; color: var(--accent); }
+.remind .note:empty { display: none; }
+.finish .panel { width: 100%; margin-top: 0; }

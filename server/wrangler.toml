@@ -1,0 +1,15 @@
+name = "byeolha-nihongo-push"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[vars]
+SITE = "https://rumispace.github.io"
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+# 배포할 때 만든 저장소 번호로 바꾼다
+[[kv_namespaces]]
+binding = "SUBS"
+id = "KV_ID"

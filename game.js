@@ -237,7 +237,7 @@ async function runCustomer(sc) {
   c.style.transitionDuration = '0ms'; c.style.left = CUST_DOOR_X + 'px';
   c.hidden = false; c.classList.add('arrive');
   panel(`<p class="shop-wait">🔔 딸랑~ ${SHOP_TYPES[sc.type].em} 손님이 왔어요</p>`);
-  view.classList.add('dooropen'); sfx('ok');
+  view.classList.add('dooropen'); sfx('door');
   await wait(450);
   if (shop !== s) return;
   c.classList.remove('arrive');
@@ -319,7 +319,8 @@ function runTurn(turn, c, ph) {
       if (ok) {
         sfx('ok');
         setMood(c, 'happy', '♪'); setMood(ph, 'talk', '');
-        if (!isMeans) speak(turn.a[0]);
+        stopSound();
+        if (!isMeans) speakSoon(turn.a[0], 380);
         if (!isMeans && /おすすめ|人気|合っていますか/.test(turn.a[0])) s.view.classList.add('sold');
       } else {
         sfx('no');
@@ -348,7 +349,7 @@ function endDay() {
   const stars = Math.max(1, Math.round(avg));
   const gain = 15 + (s.misses.length === 0 ? 5 : 0);
   S.xp += gain;
-  markStudied();
+  if (markStudied()) pushRefresh(true);
   S.shop = S.shop || { days: 0, total: 0, best: 0 };
   S.shop.days++; S.shop.total += s.sales; S.shop.best = Math.max(S.shop.best, s.sales);
   save();

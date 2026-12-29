@@ -105,7 +105,9 @@ if ('speechSynthesis' in window) {
 /* 미리 만들어 둔 음성 파일을 먼저 쓰고, 없는 문장만 기기 내장 음성으로 읽는다 */
 const VOICE_FILES = typeof AUDIO === 'object' ? AUDIO : {};
 const player = new Audio();
+let soundTurn = 0;
 function stopSound() {
+  soundTurn++;
   try { player.pause(); } catch (e) { /* 무시 */ }
   if ('speechSynthesis' in window) speechSynthesis.cancel();
 }
@@ -119,6 +121,8 @@ function speak(text) {
   const p = player.play();
   if (p && p.catch) p.catch(e => { if (e && e.name !== 'AbortError') speakTTS(text); });
 }
+/* 효과음과 겹치지 않게 조금 뒤에 읽는다. 그사이 다른 소리가 나거나 화면이 넘어가면 읽지 않는다 */
+function speakSoon(text, ms) { const t = soundTurn; setTimeout(() => { if (t === soundTurn) speak(text); }, ms); }
 function speakTTS(text) {
   if (!('speechSynthesis' in window)) return;
   try {
@@ -131,23 +135,28 @@ function speakTTS(text) {
   } catch (e) { /* 무시 */ }
 }
 
-let actx = null;
-function sfx(kind) {
-  if (!S.set.sfx) return;
+/* 효과음: 실제 악기 녹음으로 만든 파일(sfx/, tools/make_sfx.py). 미리 풀어 두어 누르는 즉시 난다 */
+const SFX = ['ok1', 'ok2', 'ok3', 'ok4', 'pop', 'no', 'door', 'win'];
+let actx = null, combo = 0;
+const sfxBuf = {};
+function loadSfx() {
+  if (actx) return;
   try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    const notes = { ok: [660, 880], no: [220, 180], win: [523, 659, 784, 1047] }[kind];
-    notes.forEach((f, i) => {
-      const o = actx.createOscillator(), g = actx.createGain();
-      const t = actx.currentTime + i * 0.11;
-      o.type = kind === 'no' ? 'triangle' : 'sine';
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-      o.connect(g); g.connect(actx.destination);
-      o.start(t); o.stop(t + 0.25);
-    });
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    SFX.forEach(k => fetch('sfx/' + k + '.mp3').then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { sfxBuf[k] = b; }).catch(() => { }));
+  } catch (e) { /* 소리 없이도 학습은 된다 */ }
+}
+document.addEventListener('pointerdown', () => { loadSfx(); if (actx && actx.state !== 'running') actx.resume().catch(() => { }); }, true);
+function sfx(kind) {
+  // 연속으로 맞히면 음이 한 단계씩 올라간다
+  if (kind === 'ok') kind = 'ok' + Math.min(++combo, 4);
+  else if (kind === 'no') combo = 0;
+  if (!S.set.sfx || !actx || !sfxBuf[kind]) return;
+  try {
+    const n = actx.createBufferSource(), g = actx.createGain();
+    n.buffer = sfxBuf[kind]; g.gain.value = 0.7;
+    n.connect(g); g.connect(actx.destination); n.start();
   } catch (e) { /* 무시 */ }
 }
 
@@ -432,7 +441,7 @@ function startToday() {
   if (plan.kind === 'daily') {
     const L = plan.L, D = plan.D;
     return startLesson({
-      id: 'daily', base: L, title: L.title, doneTitle: '오늘의 학습 완료!', today: D.phrase,
+      id: 'daily', base: L, title: L.title, doneTitle: '오늘의 미션 완료!', today: D.phrase,
       items: L.items.concat(D.words, [D.phrase]), build: () => buildDaily(L, D),
     });
   }
@@ -472,6 +481,7 @@ function startLesson(L) {
   curMates = L.items || [];
   const steps = L.build ? L.build() : buildLesson(L);
   if (!steps.length) return;
+  combo = 0;
   sess = { L, steps, i: 0, total: steps.length, cleared: 0, wrong: 0, graded: {} };
   renderStep();
 }
@@ -506,7 +516,8 @@ function advance(ok, step) {
 }
 function feedback(ok, step) {
   sfx(ok ? 'ok' : 'no');
-  if (step.sayAfter) speak(step.sayAfter);
+  stopSound();
+  if (step.sayAfter) speakSoon(step.sayAfter, 380);
   const foot = document.getElementById('foot');
   foot.className = 'lfoot ' + (ok ? 'good' : 'bad');
   foot.innerHTML = `
@@ -651,7 +662,9 @@ function renderMatch(step) {
     if (a.dataset.id === b.dataset.id) {
       // 소리는 맞힌 뒤에만 들려준다. 누를 때 들려주면 발음이 곧 답이라 문제가 되지 않는다
       [a, b].forEach(x => { x.classList.add('hit', 'gone'); setTimeout(() => x.classList.remove('hit'), 600); });
-      speak(step.pairs.find(x => x.id === a.dataset.id).say);
+      sfx('pop');
+      stopSound();
+      speakSoon(step.pairs.find(x => x.id === a.dataset.id).say, 200);
       if (--left === 0) document.getElementById('go').disabled = false;
     } else {
       sfx('no');
@@ -673,6 +686,8 @@ function finishLesson() {
   if (!isReview) { const id = (L.base || L).id; S.done[id] = (S.done[id] || 0) + 1; }
   const firstToday = markStudied();
   save();
+  saveNote();
+  if (firstToday) pushRefresh(true);
 
   const asked = sess.steps.filter(s => s.t !== 'intro' && s.t !== 'match').length;
   const acc = asked ? Math.round((asked - sess.wrong) / asked * 100) : 100;
@@ -695,10 +710,101 @@ function finishLesson() {
         <span class="tag">오늘 카운터에서 한 번 써 보기</span>
         <button class="say" id="tplay"><span class="jp">${tp.jp}</span><small>${tp.pron}</small><small class="mean">${tp.ko} ${ICON.spk}</small></button>
       </div>` : ''}
+      ${firstToday && !S.remind ? `<section class="panel" id="rembox">${remindHTML()}</section>` : ''}
       <button class="btn" id="home">계속</button>
     </div>`;
+  const rb = document.getElementById('rembox');
+  if (rb) bindRemind(rb);
   if (tp) document.getElementById('tplay').onclick = () => speak(tp.say);
   document.getElementById('home').onclick = renderHome;
+}
+
+/* ───────── 매일 미션 알림 ─────────
+ * 서버(server/worker.js)는 '몇 시에 깨울지'와 '오늘 했는지'만 안다. 알림 글은 이 기기에 적어 둔 것을 sw.js 가 읽어 만든다.
+ * push-config.js 의 url 이 비어 있으면 서버가 아직 없는 것이므로 달력 알림만 보여 준다. */
+const REMIND = [[8, '오전 8시'], [12, '낮 12시'], [18, '오후 6시'], [21, '밤 9시']];
+const PUSH_ON = typeof PUSH === 'object' && !!PUSH.url;
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const isApp = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+const pushAble = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const remindHour = () => S.remind && S.remind.h || 18;
+const setRemind = o => { S.remind = Object.assign({ h: 18, on: false }, S.remind, o); save(); };
+
+function pushPost(path, body) {
+  return fetch(PUSH.url + path, { method: 'POST', body: JSON.stringify(body) }).then(r => { if (!r.ok) throw new Error('server ' + r.status); });
+}
+async function pushSync(sub) {
+  await pushPost('/sub', { endpoint: sub.endpoint, hour: remindHour(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul', done: S.lastDay });
+  setRemind({ on: true, synced: dayStr() });
+}
+/* 켜기. 결과 문구를 돌려준다(빈 문자열이면 성공) */
+async function pushStart() {
+  if (!pushAble()) return isIOS && !isApp() ? '아이폰은 홈 화면에 추가한 앱에서만 알림을 켤 수 있어요. 홈 화면의 아이콘으로 열어 주세요.' : '이 브라우저는 알림을 지원하지 않아요. 아래 달력 알림을 써 주세요.';
+  const ok = await Notification.requestPermission();
+  if (ok !== 'granted') return '알림이 막혀 있어요. 휴대폰 설정에서 이 앱의 알림을 허용해 주세요.';
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const raw = atob(PUSH.key.replace(/-/g, '+').replace(/_/g, '/'));
+    const sub = await reg.pushManager.getSubscription()
+      || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+    await pushSync(sub);
+    return '';
+  } catch (e) { return '알림을 켜지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'; }
+}
+async function pushStop() {
+  setRemind({ on: false });
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) { await pushPost('/off', { endpoint: sub.endpoint }).catch(() => { }); await sub.unsubscribe(); }
+  } catch (e) { /* 이미 꺼진 것과 같다 */ }
+}
+/* 하루 한 번 등록을 새로 고친다. 오늘 학습을 마쳤으면 바로 알려 그날 알림이 오지 않게 한다 */
+async function pushRefresh(force) {
+  if (!PUSH_ON || !S.remind || !S.remind.on || !pushAble()) return;
+  if (!force && S.remind.synced === dayStr()) return;
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) await pushSync(sub); else setRemind({ on: false });
+  } catch (e) { /* 다음에 열 때 다시 */ }
+}
+/* 알림에 쓸 내용을 서비스워커가 읽을 수 있는 곳에 적어 둔다 */
+function saveNote() {
+  if (!('caches' in window)) return;
+  const p = todayPlan();
+  const w = p.kind === 'daily' ? ITEMS[p.D.words[0]] : null;
+  const note = {
+    last: S.lastDay, streak: S.streak || 0,
+    what: p.kind === 'daily' ? `글자 ${p.L.sub.replace(/ /g, '')} + 약국 말 ${w.jp}(${w.ko})` : p.kind === 'lesson' ? `약국 회화 「${p.L.title}」` : '배운 표현 다시 만나기',
+  };
+  caches.open('bn-note').then(c => c.put('note.json', new Response(JSON.stringify(note)))).catch(() => { });
+}
+function calendarLink(h) {
+  if (isIOS) return `remind/${h}.ics`;
+  const d = dayStr(1).replace(/-/g, ''), hh = String(h).padStart(2, '0');
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('별하 일본어 오늘의 미션 (6분)')
+    + `&dates=${d}T${hh}0000/${d}T${hh}1000&recur=RRULE:FREQ%3DDAILY&details=` + encodeURIComponent('https://rumispace.github.io/byeolha-nihongo/');
+}
+function remindHTML() {
+  const on = PUSH_ON && S.remind && S.remind.on;
+  return `
+    <div class="remind">
+      <b>매일 미션 알림</b>
+      <small>${on ? '켜져 있어요. 오늘 미션을 마치면 그날은 울리지 않아요.' : '정한 시각에 오늘의 미션을 알려 드려요.'}</small>
+      <div class="times">${REMIND.map(([h, nm]) => `<button data-h="${h}" class="${remindHour() === h ? 'on' : ''}" aria-pressed="${remindHour() === h}">${nm}</button>`).join('')}</div>
+      ${PUSH_ON ? `<button class="btn ${on ? 'ghost' : ''}" id="pushbtn">${on ? '알림 끄기' : '알림 켜기'}</button>` : ''}
+      <a class="${PUSH_ON ? 'callink' : 'btn'}" id="callink" href="${calendarLink(remindHour())}" target="_blank" rel="noopener">${PUSH_ON ? '휴대폰 달력에 넣기' : '휴대폰 달력에 매일 알림 넣기'}</a>
+      <p class="note" id="remsg" role="status"></p>
+    </div>`;
+}
+function bindRemind(box) {
+  const draw = () => { box.innerHTML = remindHTML(); bindRemind(box); };
+  box.querySelectorAll('[data-h]').forEach(b => b.onclick = async () => { setRemind({ h: +b.dataset.h }); draw(); pushRefresh(true); });
+  const pb = box.querySelector('#pushbtn');
+  if (pb) pb.onclick = async () => {
+    pb.disabled = true;
+    const msg = S.remind && S.remind.on ? (await pushStop(), '') : await pushStart();
+    draw(); if (msg) box.querySelector('#remsg').textContent = msg;
+  };
 }
 
 /* ───────── 홈 ───────── */
@@ -724,6 +830,7 @@ function renderHome() {
     </div>`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; save(); renderHome(); });
   (tabs[S.tab] || viewLearn)(document.getElementById('page'));
+  saveNote();
 }
 
 function viewLearn(el) {
@@ -743,7 +850,7 @@ function viewLearn(el) {
     foot = '약 5분';
   }
   const goal = [3, 7, 14, 30, 50, 100, 200, 365].find(m => m > streak);
-  const line = done ? `오늘 학습 완료! 연속 ${streak}일째예요`
+  const line = done ? `오늘 미션 완료! 연속 ${streak}일째예요`
     : streak ? `오늘 하면 연속 ${streak + 1}일째예요!` : '오늘부터 같이 시작해요!';
   el.innerHTML = `
     <section class="today">
@@ -753,7 +860,7 @@ function viewLearn(el) {
       </div>
       ${weekStrip()}
       <div class="todaybox">
-        <p class="eyebrow">${plan.day ? `${plan.day}일차` : '오늘의 학습'}</p>
+        <p class="eyebrow">오늘의 미션${plan.day ? ` · ${plan.day}일차` : ''}</p>
         ${title}
         <div class="herosub">${sub}</div>
       </div>
@@ -866,6 +973,7 @@ function viewSet(el) {
       ${row('sfx', '효과음', '정답·오답 소리')}
       ${row('motion', '화면 효과', '끄면 전환과 움직임을 줄입니다')}
     </section>
+    <section class="panel" id="rembox">${remindHTML()}</section>
     <section class="panel">
       <button class="btn ghost" id="test">${ICON.spk} 일본어 음성 시험</button>
       ${noVoice ? '<p class="note">이 브라우저는 음성 읽기를 지원하지 않아요.</p>' : '<p class="note">소리가 안 나면 무음 스위치와 음량을 확인하세요.</p>'}
@@ -875,6 +983,7 @@ function viewSet(el) {
       <p class="note">진도는 이 기기에만 저장돼요.</p>
     </section>`;
   el.querySelectorAll('input[data-k]').forEach(i => i.onchange = () => { S.set[i.dataset.k] = i.checked; save(); applyMotion(); });
+  bindRemind(document.getElementById('rembox'));
   document.getElementById('test').onclick = () => speak('いらっしゃいませ');
   document.getElementById('reset').onclick = () => {
     if (!confirm('진도와 연속 학습일을 모두 지울까요? 되돌릴 수 없습니다.')) return;
@@ -908,6 +1017,7 @@ async function checkVersion() {
 
 renderHome();
 checkVersion();
+pushRefresh();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 window.addEventListener('pageshow', e => { if (e.persisted) checkVersion(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
