@@ -1065,11 +1065,15 @@ function viewSet(el) {
  * 앱을 열 때와 다른 앱에 갔다 돌아올 때 비교해서, 다르면 새로 불러온다.
  * 레슨 중에는 끊지 않고 홈으로 돌아올 때 불러온다. */
 let needReload = false;
-function reloadOnce(v) {
+async function reloadOnce(v) {
   try {
     if (sessionStorage.getItem('bn_reloaded') === String(v)) return;   // 같은 번호로 두 번 돌지 않는다
     sessionStorage.setItem('bn_reloaded', String(v));
   } catch (e) { return; }
+  // 브라우저가 기억하는 옛 파일(깃허브 페이지는 10분)을 먼저 새것으로 바꾼다. 그냥 새로고침하면 새 파일과 옛 파일이 섞인다
+  const files = ['./', ...[...document.scripts].map(x => x.src), ...[...document.querySelectorAll('link[rel=stylesheet]')].map(x => x.href)].filter(Boolean);
+  await Promise.all(files.map(f => fetch(f, { cache: 'reload' }).catch(() => { })));
+  if (sess) { needReload = v; try { sessionStorage.removeItem('bn_reloaded'); } catch (e) { /* 무시 */ } return; }   // 그사이 레슨을 시작했으면 끝난 뒤에
   location.reload();
 }
 async function checkVersion() {
