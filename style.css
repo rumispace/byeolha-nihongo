@@ -455,3 +455,27 @@ a.btn { text-decoration: none; font-size: 17px; }
 .callink { display: block; margin-top: 14px; text-align: center; font-size: 15px; font-weight: 800; color: var(--accent); }
 .remind .note:empty { display: none; }
 .finish .panel { width: 100%; margin-top: 0; }
+
+/* 문형 과정 */
+.gramcard { background: var(--tint); box-shadow: 0 0 0 2px #D5DBFF inset; border-radius: 24px; padding: 22px 20px; }
+.gramcard .lv { font-style: normal; font-size: 14px; font-weight: 800; color: #fff; background: var(--accent); border-radius: 8px; padding: 3px 10px; }
+.gramcard h2 { font-size: 31px; font-weight: 800; line-height: 1.35; margin-top: 12px; text-wrap: balance; }
+.gsub { font-size: 20px; font-weight: 800; color: var(--accent); margin-top: 2px; }
+.gnote { font-size: 17px; line-height: 1.65; margin-top: 12px; }
+.gex { background: #fff; border-radius: 16px; padding: 13px 16px; margin-top: 16px; }
+.gex .jp { font-size: 21px; font-weight: 700; line-height: 1.4; }
+.gex small { font-size: 15px; }
+.prompt-ko.blank .jp { font-size: 25px; line-height: 1.6; }
+.prompt-ko.blank u { display: inline-block; width: 3.2em; height: 1.15em; margin: 0 .15em; vertical-align: -.2em; text-decoration: none; border-radius: 8px; background: #fff; box-shadow: 0 0 0 2px var(--accent-line) inset; }
+.prompt-ko.blank small { font-size: 17px; margin-top: 4px; }
+.kanarow span.two { font-size: clamp(19px, 6vw, 25px); letter-spacing: -.06em; }
+.times.three { grid-template-columns: repeat(3, 1fr); }
+.stage3 { display: grid; gap: 9px; margin: 14px 0 4px; padding: 14px 16px; border-radius: var(--r-m); box-shadow: var(--edge-flat); }
+.stage3 div { display: grid; grid-template-columns: 66px 1fr 46px; align-items: center; gap: 10px; }
+.stage3 b { font-size: 15px; font-weight: 800; }
+.stage3 small { font-size: 14px; text-align: right; }
+.barx { height: 12px; border-radius: 6px; background: #E8EBF4; overflow: hidden; }
+.barx i { display: block; height: 100%; border-radius: 6px; background: var(--accent); }
+.stage3 .full .barx i { background: var(--ok); }
+.nw { white-space: nowrap; }
+.todaybox h2 .nw, .gramcard h2 .nw { display: inline-block; max-width: 100%; }

@@ -12,4 +12,4 @@ crons = ["*/10 * * * *"]
 # 배포할 때 만든 저장소 번호로 바꾼다
 [[kv_namespaces]]
 binding = "SUBS"
-id = "KV_ID"
+id = "8f2fc509c0d8468eb76a82a8e0c24821"
