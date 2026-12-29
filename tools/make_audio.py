@@ -53,17 +53,18 @@ def texts():
     if scenes.exists():
         sc = re.sub(r'^\s*(\*|/\*|//).*$', '', scenes.read_text(encoding='utf-8'), flags=re.M)   # 주석 속 예시는 뺀다
         out += re.findall(r"\b[ca]:\s*\[\s*'([^']+)'", sc)        # 손님 대사(c)와 알맞은 대답(a)
-    # 문형 과정(course.js): 단어, 예문, 빈칸을 채운 문장
+    # 문형 과정(course.js)과 단어·한자(vocab.js): 단어, 예문, 빈칸을 채운 문장
     c = (ROOT / 'course.js').read_text(encoding='utf-8')
     kana_only = re.findall(r"'([^']+)'", re.search(r'SAY_KANA = \[(.*?)\]', c).group(1))
+    lines = [ln for t in (c, (ROOT / 'vocab.js').read_text(encoding='utf-8')) for ln in re.search(r'_TEXT = `(.*?)`', t, re.S).group(1).split('\n')]
     seen_w = {}
-    for ln in re.search(r'COURSE_TEXT = `(.*?)`', c, re.S).group(1).split('\n'):
+    for ln in lines:
         body = ln[2:].strip()
-        if ln.startswith('w '):
-            for w in body.split(' ; '):
+        if ln[:2] in ('w ', 'k '):
+            for w in (body if ln[0] == 'w' else body.split(' | ')[4]).split(' ; '):
                 jp, kn, _ = w.strip().split('='); kn = re.sub('[_|]', '', kn)
                 same = seen_w.setdefault(jp, kn) == kn
-                out.append(jp if same and jp not in kana_only else kn)
+                out.append(jp if same and len(jp) > 1 and jp not in kana_only else kn)
         elif ln.startswith('s '):
             out.append(''.join(p.split('=')[0] for p in body.split(' | ')[0].split(' ')))
         elif ln.startswith('q '):

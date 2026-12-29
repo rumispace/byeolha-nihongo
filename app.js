@@ -231,6 +231,7 @@ const FACES = {
   word: { listen: 'jponly', show: 'pronko', label: '이 단어는 어떻게 읽을까요?' },
   num: { listen: 'ko', show: 'read', label: '일본어로 어떻게 읽을까요?' },
   phrase: { listen: 'ko', show: 'jp', label: '일본어로 뭐라고 할까요?' },
+  kanji: { listen: 'ko', show: 'ko', label: '이 한자의 뜻과 음은?' },
 };
 
 let curMates = [];   // 지금 푸는 레슨의 항목들
@@ -240,7 +241,7 @@ function distract(it, known, n) {
   const same = id => id !== it.id && ITEMS[id].g === it.g && (it.g !== 'phrase' || kind(id) === kind(it.id));
   // 글자·단어 읽기는 같은 레슨의 것을 먼저 보기로 쓴다.
   // 가타카나 문제에 히라가나만 섞이면 모양만 보고 답을 알 수 있기 때문이다
-  const mates = (it.g === 'word' || it.g === 'kana') ? shuffle(curMates.filter(same)) : [];
+  const mates = (it.g === 'word' || it.g === 'kana' || it.g === 'kanji') ? shuffle(curMates.filter(same)) : [];
   let pool = mates.concat(shuffle(known.filter(id => same(id) && !mates.includes(id))));
   if (pool.length < n + 2) pool = pool.concat(shuffle(Object.keys(ITEMS).filter(id => same(id) && !pool.includes(id))));
   // 뜻이나 소리가 같은 보기가 둘이면 정답이 둘이 되거나 같은 보기가 두 번 나온다 (お·を, こ·コ)
@@ -312,7 +313,7 @@ function qRole(r, known) {
 }
 function qMatch(items) {
   const f = items[0].g === 'kana' || items[0].g === 'num' ? 'pron' : 'ko';
-  return { t: 'match', label: f === 'pron' ? '글자와 발음을 짝지으세요' : '단어와 뜻을 짝지으세요', pairs: shuffle(items).slice(0, 5).map(it => ({ id: it.id, l: it.jp, r: it[f], say: it.say })) };
+  return { t: 'match', label: f === 'pron' ? '글자와 발음을 짝지으세요' : '단어와 뜻을 짝지으세요', pairs: shuffle(items).filter((x, i, r) => r.findIndex(y => y[f] === x[f]) === i).slice(0, 5).map(it => ({ id: it.id, l: it.jp, r: it[f], say: it.say })) };
 }
 function qPrice(range, listen) {
   const gen = () => range === 'sen'
@@ -355,6 +356,56 @@ function qBlank(q) {
     ansHtml: `<b class="jp">${full}</b> · ${q.ko}`, sayAfter: full,
   };
 }
+/* 한자 읽기: 보기는 탁음·긴 소리·작은 っ 만 살짝 다른 읽기로 만든다(JLPT 문제와 같은 함정). 읽는 소리는 고른 뒤에만 들려준다 */
+function misread(k) {
+  const V = 'かきくけこさしすせそたちつてとはひふへほ', D = 'がぎぐげござじずぜぞだぢづでどばびぶべぼ', out = new Set(), far = new Set();
+  const ROWS = ['あいうえお', 'かきくけこ', 'がぎぐげご', 'さしすせそ', 'ざじずぜぞ', 'たちつてと', 'だでど', 'なにぬねの', 'はひふへほ', 'ばびぶべぼ', 'まみむめも', 'やゆよ', 'ゃゅょ', 'らりるれろ'];
+  [...k].forEach((c, i) => {
+    const pre = k.slice(0, i), post = k.slice(i + 1), n = post[0] || '';
+    if (c === 'ん' || (c === 'い' && k[i - 1] === 'い')) out.add(pre + post);
+    const row = ROWS.find(r => r.includes(c));                       // 모자랄 때만: 같은 줄의 옆 소리로
+    if (row) far.add(pre + row[(row.indexOf(c) + 1) % row.length] + post);
+    if (V.includes(c)) out.add(pre + D[V.indexOf(c)] + post);
+    if (D.includes(c)) out.add(pre + V[D.indexOf(c)] + post);
+    if (c === 'う' && i) out.add(pre + post);
+    if (c === 'っ') { out.add(pre + 'つ' + post); out.add(pre + post); }
+    if (/[おこごそぞとどのほぼぽもよろゅょ]/.test(c) && n !== 'う' && n !== 'お') out.add(pre + c + 'う' + post);
+  });
+  const ok = x => x !== k && x.length > 0 && !/^[んっゃゅょ]|っ$/.test(x);
+  return [...new Set(shuffle([...out].filter(ok)).concat(shuffle([...far].filter(ok))))];
+}
+function qRead(w, item) {
+  const near = misread(w.kana).slice(0, 3);
+  const more = shuffle(Object.keys(ITEMS).filter(id => /^j_/.test(id) && ITEMS[id].jp !== w.jp && Math.abs(ITEMS[id].kana.length - w.kana.length) < 2)).map(id => ITEMS[id].kana).filter(k => k !== w.kana && !near.includes(k));
+  const all = [w.kana].concat(near, [...new Set(more)].slice(0, 3 - near.length));
+  return {
+    t: 'choice', item, label: '이 한자는 어떻게 읽을까요?',
+    promptHtml: `<div class="prompt-big jp ${w.jp.length > 4 ? 'sm' : w.jp.length > 2 ? 'md' : ''}">${w.jp}<small>${w.ko}</small></div>`,
+    opts: shuffle(all.map((k, i) => ({ id: i, html: `<span class="jp">${k}</span>` }))), ans: 0, ansHtml: answerLine(w), sayAfter: w.say,
+  };
+}
+function kanjiSteps(L, known) {
+  const chars = L.chars.map(id => ITEMS[id]), steps = [{ t: 'title', no: `한자 · ${L.title}`, h: '오늘의 한자', sub: '뜻과 음을 알면 절반은 읽은 거예요', chips: chars.map(c => c.jp) }];
+  chars.forEach((c, i) => {
+    steps.push({ t: 'kcard', item: c.id });
+    if (i % 2 === 1) shuffle(chars.slice(i - 1, i + 1)).forEach(x => steps.push(qShow(x, known)));
+  });
+  steps.push(...shuffle(chars).map((c, i) => { const w = c.words[i % 2]; return qRead(ITEMS[w], w); }));
+  steps.push(qMatch(chars.map((c, i) => ITEMS[c.words[(i + 1) % 2]])));
+  return steps;
+}
+function themeSteps(L, items, known) {
+  const words = items.filter(it => !it.parts), sents = items.filter(it => it.parts);
+  const steps = [{ t: 'title', no: `${L.level} 단어`, h: `${L.em} ${L.title}`, sub: `단어 ${words.length}개와 예문 ${sents.length}개`, chips: words.map(w => w.jp) }];
+  words.forEach((it, i) => {
+    steps.push({ t: 'intro', item: it.id });
+    if (i % 2 === 1 || i === words.length - 1) shuffle(words.slice(i % 2 === 1 ? i - 1 : i, i + 1)).forEach(x => steps.push(qListen(x, known)));
+  });
+  steps.push(qMatch(words.slice(0, 4)), qMatch(words.slice(4)));
+  sents.forEach(it => steps.push({ t: 'intro', item: it.id }));
+  steps.push(...shuffle(sents).map(it => qTiles(it, known)));
+  return steps;
+}
 function gramSteps(L, items, known) {
   const words = items.filter(it => !it.parts), sents = items.filter(it => it.parts);
   const steps = [{ t: 'gram', L }];
@@ -382,6 +433,8 @@ function buildLesson(L) {
   const items = L.items.map(id => ITEMS[id]);
   const steps = [];
   if (L.type === 'gram') return gramSteps(L, items, known);
+  if (L.type === 'theme') return themeSteps(L, items, known);
+  if (L.type === 'kanji') return kanjiSteps(L, known);
 
   // 두 개 소개하고 바로 귀로 확인
   items.forEach((it, i) => {
@@ -411,6 +464,7 @@ function buildLesson(L) {
 const learnedIds = () => Object.keys(S.srs).filter(id => ITEMS[id]);
 const doneRoles = () => LESSONS.filter(l => S.done[l.id]).reduce((a, l) => a.concat(l.role || []), []);
 function qAny(it, known) {
+  if (it.g === 'kanji') return Math.random() < 0.5 ? qShow(it, known) : qRead(ITEMS[pick(it.words)], it.id);
   if (it.g === 'phrase' && it.parts && Math.random() < 0.35) return qTiles(it, known);
   return Math.random() < 0.5 ? qListen(it, known) : qShow(it, known);
 }
@@ -420,10 +474,11 @@ const dailyLessons = () => LESSONS.filter(l => l.track === 'kana' && l.type === 
 function todayPlan() {
   const k = dailyLessons().find(l => !S.done[l.id]);
   if (k) return { kind: 'daily', L: k, D: DAILY[k.id], day: dailyLessons().indexOf(k) + 1 };
-  // 글자를 뗀 뒤에는 문형(기초~N4)과 약국 회화를 하루씩 번갈아 한다
+  // 글자를 뗀 뒤에는 문형, 단어·한자, 약국 회화를 돌아가며 한다. 덜 나간 과정부터 골라 함께 끝나게 한다
   const cnt = t => trackLessons(t).filter(l => S.done[l.id]).length;
-  const g = nextIn('jlpt'), p = nextIn('pharm'), L = g && (!p || cnt('jlpt') <= cnt('pharm')) ? g : p;
-  if (L) return { kind: 'lesson', L, day: dailyLessons().length + cnt('jlpt') + cnt('pharm') + 1 };
+  const ts = ['jlpt', 'voca', 'pharm'], rate = t => cnt(t) / trackLessons(t).length;
+  const t = ts.filter(nextIn).sort((a, b) => rate(a) - rate(b))[0];
+  if (t) return { kind: 'lesson', L: nextIn(t), day: dailyLessons().length + ts.reduce((n, x) => n + cnt(x), 0) + 1 };
   return { kind: 'practice' };
 }
 /* 하루 학습량: 새로 배우기 전에 지난 것을 몇 개나 다시 볼지 */
@@ -438,7 +493,7 @@ function warmup() {
   return [{ t: 'title', no: '몸풀기', h: '지난번에 배운 것', sub: `${ids.length}개만 다시 만나요` }].concat(shuffle(ids).map(id => qAny(ITEMS[id], known)));
 }
 function planMinutes(plan) {
-  const base = plan.kind === 'daily' ? 6 : plan.kind === 'lesson' && plan.L.type === 'gram' ? 7 : 5;
+  const base = plan.kind === 'daily' ? 6 : plan.kind === 'lesson' ? { gram: 7, theme: 7, kanji: 6 }[plan.L.type] || 5 : 5;
   return base + (plan.kind !== 'practice' && learnedIds().length >= 5 ? { light: 0, normal: 1, big: 3 }[amount()] : 0);
 }
 function nextTease() {
@@ -476,7 +531,7 @@ function startToday() {
   if (plan.kind === 'practice') return startLesson(MODES.practice);
   const L = plan.L, D = plan.D;
   startLesson({
-    id: 'daily', base: L, title: L.title, doneTitle: '오늘의 미션 완료!', today: D ? D.phrase : L.today || (L.type === 'gram' ? L.items[5] : null),
+    id: 'daily', base: L, title: L.title, doneTitle: '오늘의 미션 완료!', today: D ? D.phrase : L.today || (L.level ? L.items.find(id => ITEMS[id].parts) : null),
     items: D ? L.items.concat(D.words, [D.phrase]) : L.items || [],
     build: () => warmup().concat(D ? buildDaily(L, D) : buildLesson(L)),
   });
@@ -567,10 +622,27 @@ function renderStep() {
   stopSound();
   if (step.t === 'title') return renderTitle(step);
   if (step.t === 'gram') return renderGram(step);
+  if (step.t === 'kcard') return renderKanji(step);
   if (step.t === 'intro') return renderIntro(step);
   if (step.t === 'choice') return renderChoice(step);
   if (step.t === 'tiles') return renderTiles(step);
   if (step.t === 'match') return renderMatch(step);
+}
+
+function renderKanji(step) {
+  const k = ITEMS[step.item], ws = k.words.map(id => ITEMS[id]);
+  const row = (nm, v) => v === '-' ? '' : `<span><i>${nm}</i><b class="jp">${v}</b></span>`;
+  shell(`
+    <p class="qlabel">오늘의 한자</p>
+    <div class="kjcard">
+      <span class="jp big">${k.jp}</span>
+      <p class="hun">${k.ko}</p>
+      <div class="yomi">${row('음독', k.on)}${row('훈독', k.kun)}</div>
+    </div>
+    <div class="kjwords">${ws.map((w, i) => `<button data-i="${i}"><span class="jp">${[...w.jp].map(c => c === k.jp ? `<mark>${c}</mark>` : c).join('')}</span><small class="jp">${w.kana} · ${w.pron}</small><small class="mean">${w.ko}</small>${ICON.spk}</button>`).join('')}</div>`, `<button class="btn" id="go">알겠어요</button>`);
+  app.querySelectorAll('.kjwords button').forEach(b => b.onclick = () => speak(ws[+b.dataset.i].say));
+  document.getElementById('go').onclick = () => { sess.cleared++; sess.i++; renderStep(); };
+  speak(ws[0].say);
 }
 
 /* 문형 제목은 '/' 자리에서만 줄을 바꾼다 */
@@ -739,7 +811,7 @@ function finishLesson() {
   saveNote();
   if (firstToday) pushRefresh(true);
 
-  const asked = sess.steps.filter(s => !['intro', 'match', 'title', 'gram'].includes(s.t)).length;
+  const asked = sess.steps.filter(s => !['intro', 'match', 'title', 'gram', 'kcard'].includes(s.t)).length;
   const acc = asked ? Math.round((asked - sess.wrong) / asked * 100) : 100;
   const tp = L.today ? ITEMS[L.today] : null;
   sess = null;
@@ -827,7 +899,7 @@ function saveNote() {
   const w = p.kind === 'daily' ? ITEMS[p.D.words[0]] : null;
   const note = {
     last: S.lastDay, streak: S.streak || 0,
-    what: p.kind === 'daily' ? `글자 ${p.L.sub.replace(/ /g, '')} + 약국 말 ${w.jp}(${w.ko})` : p.kind === 'lesson' ? `${p.L.type === 'gram' ? '문형' : '약국 회화'} 「${p.L.title}」` : '배운 표현 다시 만나기',
+    what: p.kind === 'daily' ? `글자 ${p.L.sub.replace(/ /g, '')} + 약국 말 ${w.jp}(${w.ko})` : p.kind === 'lesson' ? p.L.type === 'kanji' ? `한자 ${p.L.sub.replace(/ /g, '')}` : `${{ gram: '문형', theme: '단어' }[p.L.type] || '약국 회화'} 「${p.L.title}」` : '배운 표현 다시 만나기',
   };
   caches.open('bn-note').then(c => c.put('note.json', new Response(JSON.stringify(note)))).catch(() => { });
 }
@@ -894,9 +966,10 @@ function viewLearn(el) {
     sub = `약국에서 쓰는 말<span class="wordrow jp">${plan.D.words.map(id => `<b>${ITEMS[id].jp}</b>`).join('')}</span>`;
     foot = `약 ${planMinutes(plan)}분 · 글자 ${plan.L.items.length}개 + 약국 말 ${plan.D.words.length + 1}개`;
   } else if (plan.kind === 'lesson') {
-    title = `<h2 class="${plan.L.type === 'gram' ? 'jp' : ''}">${gramTitle(plan.L)}</h2>`;
-    sub = plan.L.type === 'gram' ? plan.L.sub : `${plan.L.unit} · ${plan.L.sub}`;
-    foot = `약 ${planMinutes(plan)}분${plan.L.type === 'gram' ? ' · 문형 하나 + 단어 5개' : ''}`;
+    const T = plan.L.type;
+    title = T === 'kanji' ? `<div class="kanarow">${plan.L.chars.map(id => `<span>${ITEMS[id].jp}</span>`).join('')}</div>` : `<h2 class="${T === 'gram' ? 'jp' : ''}">${T === 'theme' ? plan.L.em + ' ' : ''}${gramTitle(plan.L)}</h2>`;
+    sub = T === 'kanji' ? `한자 · ${plan.L.title}` : T === 'theme' ? `단어 · ${plan.L.sub}` : T === 'gram' ? plan.L.sub : `${plan.L.unit} · ${plan.L.sub}`;
+    foot = `약 ${planMinutes(plan)}분${{ gram: ' · 문형 하나 + 단어 5개', theme: ' · 단어 8개 + 예문 2개', kanji: ' · 한자 6개 + 단어 12개' }[T] || ''}`;
   } else {
     title = `<h2>오늘의 연습</h2>`;
     sub = '준비된 과정을 모두 마쳤어요. 배운 것에서 매일 다른 문제가 나옵니다.';
@@ -925,7 +998,7 @@ function viewLearn(el) {
 
 /* 지금 어느 단계인지: 글자 → N5 → N4 */
 function stageHTML() {
-  const rows = [['글자', dailyLessons()], ['N5 기초', COURSE.filter(l => l.level === 'N5')], ['N4', COURSE.filter(l => l.level === 'N4')]];
+  const rows = [['글자', dailyLessons()], ['N5 기초', LESSONS.filter(l => l.level === 'N5')], ['N4', LESSONS.filter(l => l.level === 'N4')]];
   return `<div class="stage3">${rows.map(([nm, ls]) => { const d = ls.filter(l => S.done[l.id]).length; return `<div class="${d === ls.length ? 'full' : ''}"><b>${nm}</b><span class="barx"><i style="width:${Math.round(d / ls.length * 100)}%"></i></span><small>${d}/${ls.length}</small></div>`; }).join('')}</div>`;
 }
 /* 전체 과정: 기록 탭에서 원하는 레슨을 골라 할 수 있다 */
@@ -934,7 +1007,7 @@ function courseHTML() {
   let lastUnit = null;
   return `
     <div class="seg" role="tablist">
-      ${Object.keys(TRACKS).map(k => `<button class="${S.track === k ? 'on' : ''}" data-track="${k}" role="tab" aria-selected="${S.track === k}">${TRACKS[k].name}<small>${TRACKS[k].desc}</small></button>`).join('')}
+      ${Object.keys(TRACKS).map(k => `<button class="${S.track === k ? 'on' : ''}" data-track="${k}" role="tab" aria-selected="${S.track === k}">${TRACKS[k].name}</button>`).join('')}
     </div>
     <div class="path">
       ${ls.map((L, i) => {
@@ -944,7 +1017,7 @@ function courseHTML() {
     lastUnit = L.unit || lastUnit;
     return `${head}<button class="node ${done ? 'done' : cur ? 'cur' : open ? '' : 'lock'}" data-id="${L.id}" ${open ? '' : 'disabled'}>
           <span class="ball">${done ? ICON.check : open ? (L.type === 'kana' ? `<span class="jp">${L.title[0]}</span>` : i + 1) : ICON.lock}</span>
-          <span class="txt"><b>${L.title}</b><small class="${L.type === 'kana' ? 'jp' : ''}">${L.sub}</small></span>
+          <span class="txt"><b>${L.title}</b><small class="${L.type === 'kana' || L.type === 'kanji' ? 'jp' : ''}">${L.sub}</small></span>
         </button>`;
   }).join('')}
       <p class="soon">다음 단원은 준비 중이에요.</p>
@@ -976,7 +1049,7 @@ function viewReview(el) {
 
 function viewBook(el) {
   const kanaDone = trackLessons('kana').filter(l => l.type === 'kana' && S.done[l.id]);
-  const phDone = trackLessons('pharm').concat(trackLessons('jlpt')).filter(l => S.done[l.id] && l.type !== 'price');
+  const phDone = trackLessons('pharm').concat(trackLessons('jlpt'), trackLessons('voca')).filter(l => S.done[l.id] && l.type !== 'price');
   const doneN = LESSONS.filter(l => S.done[l.id]).length;
   let html = `<h2 class="ptitle">기록</h2>
     <div class="stats rec"><div><b>${curStreak()}일</b><span>연속 학습</span></div><div><b>${doneN} / ${LESSONS.length}</b><span>마친 레슨</span></div><div><b>${S.xp}</b><span>경험치</span></div></div>

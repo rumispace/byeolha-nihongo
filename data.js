@@ -973,8 +973,8 @@ const DAILY = {
 };
 
 const TRACKS = {
-  kana: { name: '발음', desc: '글자 읽기' },
-  pharm: { name: '약국 회화', desc: '바로 쓰는 말' },
+  kana: { name: '글자' },
+  pharm: { name: '약국 회화' },
 };
 
 /* 항목마다 붙는 그림. 소개 카드와 보기에 나온다 */

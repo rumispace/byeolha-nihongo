@@ -235,10 +235,10 @@ q ＿来てください | 治らなかったら , 治らないたら , 治って
 # g31 | 〜ば | 하면 | 조건 자체에 초점이 있어요. いつ飲めばいいですか(언제 먹으면 됩니까)는 손님의 단골 질문.
 w 押す=おす=누르다 ; 開ける=あける=열다 ; 十分=じゅうぶん=충분하다 ; どう=どう=어떻게 ; 混ぜる=まぜる=섞다
 s いつ=いつ 飲めば=のめば いいですか=いいですか | 언제 먹으면 됩니까?
-s ここを=ここ_を 押せば=おせば 開きます=あきます | 여기를 누르면 열립니다
+s ここを=ここ_を 押せば=おせば あきます=あきます | 여기를 누르면 열립니다
 s 1日=いちにち 1回=いっかい 塗れば=ぬれば 十分です=じゅうぶんです | 하루 한 번 바르면 충분합니다
 q いつ＿いいですか | 飲めば , 飲むば , 飲みば , 飲めても | 언제 먹으면 됩니까?
-q ここを＿開きます | 押せば , 押すば , 押しば , 押さば | 여기를 누르면 열립니다
+q ここを＿あきます | 押せば , 押すば , 押しば , 押さば | 여기를 누르면 열립니다
 # g32 | 〜と | 하면 (반드시) | 앞의 일이 일어나면 늘 뒤의 일이 일어날 때. 길 안내와 기계 설명에 써요.
 w まっすぐ=まっすぐ=똑바로 ; 右=みぎ=오른쪽 ; 左=ひだり=왼쪽 ; 曲がる=まがる=돌다 ; 出口=でぐち=출구
 s まっすぐ=まっすぐ 行くと=いくと 駅が=えきが あります=あります | 똑바로 가면 역이 있습니다
@@ -395,7 +395,7 @@ function toHangul(reading) {
       if ('ゃゅょ'.includes(n) && n && H2[c]) { out += H2[c]['ゃゅょ'.indexOf(n)]; prev = n; i++; continue; }
       if ('、。'.includes(c)) continue;
       const pv = prev && vowelOf(prev), v = vowelOf(c);
-      if (c === 'い' && 'てで'.includes(prev || '-')) { out += '이'; prev = ''; continue; }      // 〜ています 는 붙이지 않는다
+      if (c === 'い' && 'てで'.includes(prev || '-') && n && 'まるたてな'.includes(n)) { out += '이'; prev = ''; continue; }      // 〜ています 는 붙이지 않는다
       if ('あいうえお'.includes(c) && pv && (pv === v || (pv === 'o' && c === 'う') || (pv === 'e' && c === 'い'))) { out += '-'; prev = ''; continue; }
       out += H1[c] || c; prev = c;
     }
@@ -404,15 +404,24 @@ function toHangul(reading) {
 }
 
 /* 한자로 읽히면 다르게 읽을 수 있어 가나로 읽힐 말. tools/check_reading.py 로 찾는다 */
-const SAY_KANA = ['辛い', '止める', '薬', '車', '下', '後', '歳', '傷', '泡', '夜'];
+const SAY_KANA = ['辛い', '止める', '開く', '寒気', '走行', '肌荒れ', '部屋'];
+const sayKana = jp => jp.length === 1 || SAY_KANA.includes(jp);      // 한 글자 한자는 다르게 읽는 일이 잦아 모두 가나로
 
 /* ───────── 글 → 레슨 ───────── */
 const COURSE = [];
-(function parse() {
+function parseCourse(source) {
+  const first = COURSE.length;
   let level = '', unit = '', L = null;
   const clean = r => r.replace(/[_|]/g, '');
   const cells = l => l.split(' | ').map(x => x.trim());
-  COURSE_TEXT.trim().split('\n').forEach(line => {
+  const addWord = w => {
+    const [jp, kn, ko] = w.trim().split('='), id = 'j_' + jp + (ITEMS['j_' + jp] && ITEMS['j_' + jp].kana !== clean(kn) ? '_' + clean(kn) : '');
+    // 같은 한자를 다르게 읽는 말(辛い 등)은 가나로 읽힌다
+    if (!ITEMS[id]) ITEMS[id] = { id, g: 'phrase', jp, say: id === 'j_' + jp && !sayKana(jp) ? jp : clean(kn), kana: clean(kn), pron: toHangul(kn), ko, level };
+    if (!L.items.includes(id)) L.items.push(id);
+    return id;
+  };
+  source.trim().split('\n').forEach(line => {
     const body = line.slice(2).trim();
     if (line.startsWith('## ')) { [level, unit] = cells(line.slice(3)); return; }
     if (line.startsWith('# ')) {
@@ -420,12 +429,22 @@ const COURSE = [];
       L = { id, track: 'jlpt', type: 'gram', level, unit: `${level} · ${unit}`, title: form, sub, note, items: [], quiz: [] };
       COURSE.push(L); return;
     }
-    if (line.startsWith('w ')) body.split(' ; ').forEach(w => {
-      const [jp, kn, ko] = w.trim().split('='), id = 'j_' + jp + (ITEMS['j_' + jp] && ITEMS['j_' + jp].kana !== clean(kn) ? '_' + clean(kn) : '');
-      // 같은 한자를 다르게 읽는 말(辛い 등)은 가나로 읽힌다
-      if (!ITEMS[id]) ITEMS[id] = { id, g: 'phrase', jp, say: id === 'j_' + jp && !SAY_KANA.includes(jp) ? jp : clean(kn), kana: clean(kn), pron: toHangul(kn), ko, level };
-      L.items.push(id);
-    });
+    if (line.startsWith('w ')) body.split(' ; ').forEach(addWord);
+    if (line.startsWith('@ ')) {
+      const [id, title, em] = cells(body);
+      L = { id, track: 'voca', type: 'theme', level, unit: `${level} · ${unit}`, title, em, sub: '', items: [] };
+      COURSE.push(L); return;
+    }
+    if (line.startsWith('% ')) {
+      const [id, title] = cells(body);
+      L = { id, track: 'voca', type: 'kanji', level, unit: `${level} · ${unit}`, title, sub: '', items: [], chars: [] };
+      COURSE.push(L); return;
+    }
+    if (line.startsWith('k ')) {
+      const [jp, ko, on, kun, ws] = cells(body), id = 'kj_' + jp, words = ws.split(' ; ').map(addWord), w = ITEMS[words[0]];
+      ITEMS[id] = { id, g: 'kanji', jp, ko, on, kun, words, say: w.say, kana: w.kana, pron: [on, kun].filter(x => x !== '-').join(' · '), level };
+      L.items.push(id); L.chars.push(id);
+    }
     if (line.startsWith('s ')) {
       const [src, ko] = cells(body), parts = src.split(' ').map(p => { const [a, r] = p.split('='); return [a, toHangul(r || a), clean(r || a)]; });
       const id = `js_${L.id}_${L.items.length}`, jp = parts.map(p => p[0]).join('');
@@ -437,6 +456,12 @@ const COURSE = [];
       L.quiz.push({ text, opts: opts.split(' , '), ko });
     }
   });
-  LESSONS.push(...COURSE);
-  TRACKS.jlpt = { name: '기초~N4', desc: '문형과 단어' };
-})();
+  const added = COURSE.slice(first);
+  added.forEach(l => {
+    if (l.type === 'theme') l.sub = l.items.filter(id => !ITEMS[id].parts).slice(0, 4).map(id => ITEMS[id].ko.split(',')[0].replace(/^\(.*?\) ?/, '')).join(' · ');
+    if (l.type === 'kanji') l.sub = l.chars.map(id => ITEMS[id].jp).join(' ');
+  });
+  LESSONS.push(...added);
+}
+parseCourse(COURSE_TEXT);
+TRACKS.jlpt = { name: '문형' };

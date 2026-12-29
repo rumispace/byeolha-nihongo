@@ -479,3 +479,20 @@ a.btn { text-decoration: none; font-size: 17px; }
 .stage3 .full .barx i { background: var(--ok); }
 .nw { white-space: nowrap; }
 .todaybox h2 .nw, .gramcard h2 .nw { display: inline-block; max-width: 100%; }
+
+/* 단어·한자 과정 */
+.seg button { font-size: 16px; padding: 11px 4px; white-space: nowrap; }
+.kjcard { display: grid; grid-template-columns: auto 1fr; column-gap: 20px; align-items: center; background: var(--tint); box-shadow: 0 0 0 2px #D5DBFF inset; border-radius: 24px; padding: 18px 22px; }
+.kjcard .big { grid-row: span 2; font-family: var(--font-kyo); font-size: 104px; line-height: 1.1; }
+.kjcard .hun { font-size: 27px; font-weight: 800; color: var(--accent); align-self: end; }
+.yomi { align-self: start; margin-top: 6px; display: grid; gap: 4px; }
+.yomi i { font-style: normal; font-size: 13px; font-weight: 800; color: var(--sub); margin-right: 8px; }
+.yomi b { font-size: 18px; font-weight: 700; }
+.kjwords { display: grid; gap: 12px; margin-top: 16px; }
+.kjwords button { position: relative; text-align: left; border-radius: var(--r-m); box-shadow: var(--edge); padding: 12px 48px 13px 16px; }
+.kjwords button:active { transform: translateY(3px); box-shadow: var(--edge-flat); }
+.kjwords .jp:first-child { font-size: 27px; font-weight: 700; line-height: 1.3; }
+.kjwords small { font-size: 15px; }
+.kjwords .ic { position: absolute; right: 16px; top: 50%; margin-top: -11px; width: 22px; height: 22px; color: var(--accent); }
+.kjwords mark { background: none; color: var(--accent); }
+.prompt-big small { font-family: var(--font); font-size: 18px; letter-spacing: 0; margin-top: 4px; }
